@@ -19,6 +19,18 @@
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
+// Strategy constants (values unchanged from the A4 selective-scarcity
+// winner): cost is 3 points per capacity unit; an order must clear a
+// margin of 3.5 points per unit while capacity is scarce, dropping to
+// 1.5 points per unit once remaining capacity reaches 1.5 units per
+// order left. Orders are numbered 1..30, so orders left (including the
+// current one) is 31 - order.
+const COST_PER_UNIT = 3;
+const SCARCE_MARGIN_PER_UNIT = 3.5;
+const PLENTIFUL_MARGIN_PER_UNIT = 1.5;
+const PLENTIFUL_CAPACITY_PER_ORDER_LEFT = 1.5;
+const ORDERS_LEFT_OFFSET = 31;
+
 export function decide(
   order: number,
   size: number,
@@ -26,11 +38,12 @@ export function decide(
   capacity: number,
   seat: number,
 ): number | null {
-  const cost = 3 * size;
+  const cost = COST_PER_UNIT * size;
   if (size > capacity || ceiling <= cost) return null;
-  const ordersLeft = 31 - order;
-  let threshold = 3.5;
-  if (capacity >= 1.5 * ordersLeft) threshold = 1.5;
+  const ordersLeft = ORDERS_LEFT_OFFSET - order;
+  let threshold = SCARCE_MARGIN_PER_UNIT;
+  if (capacity >= PLENTIFUL_CAPACITY_PER_ORDER_LEFT * ordersLeft)
+    threshold = PLENTIFUL_MARGIN_PER_UNIT;
   const marginPerUnit = (ceiling - cost) / size;
   if (marginPerUnit < threshold) return null;
   let bid = ceiling;
@@ -39,14 +52,24 @@ export function decide(
 }
 
 export function solve(text: string): string {
+  // Blank lines are ignored, and the loop is bounded by the lines that
+  // actually exist, so a header count larger than the body cannot read
+  // past the end. A malformed line (fewer than five fields, or a
+  // non-numeric field) answers "pass" instead of producing a NaN bid.
+  // For well-formed input the output is exactly one answer per order.
   const lines = text.split("\n").filter((line) => line.trim() !== "");
-  const n = Number(lines[0]);
+  const declared = Number(lines[0]);
+  const n = Number.isFinite(declared)
+    ? Math.min(declared, lines.length - 1)
+    : 0;
   const answers: string[] = [];
   for (let i = 1; i <= n; i++) {
-    const [order, size, ceiling, capacity, seat] = lines[i]
-      .trim()
-      .split(/\s+/)
-      .map(Number);
+    const fields = lines[i].trim().split(/\s+/).map(Number);
+    if (fields.length < 5 || fields.some((value) => !Number.isFinite(value))) {
+      answers.push("pass");
+      continue;
+    }
+    const [order, size, ceiling, capacity, seat] = fields;
     const bid = decide(order, size, ceiling, capacity, seat);
     answers.push(bid === null ? "pass" : String(bid));
   }
